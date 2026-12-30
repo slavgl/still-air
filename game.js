@@ -43,7 +43,7 @@ function paint(geometry,code,uniforms={}){
  const m=new T.Mesh(geometry,new T.ShaderMaterial({uniforms:{time,mode,...uniforms},side:T.DoubleSide,
  vertexShader:`varying vec3 p;varying vec2 st;varying vec4 sc;
  void main(){st=uv;p=(modelMatrix*vec4(position,1.)).xyz;sc=projectionMatrix*viewMatrix*vec4(p,1.);gl_Position=sc;}`,
- fragmentShader:`varying vec3 p;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex;
+ fragmentShader:`varying vec3 p;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex,habitat,reflection;uniform float waterLevel,clipLevel;
  ${noise}
  void main(){
  vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.46,mix(.245,.57,mode),-1.));
@@ -71,11 +71,13 @@ const sea=paint(new T.PlaneGeometry(42000,42000).rotateX(-PI/2),`
  c=mix(c,mist,smoothstep(5000.,16000.,dist));
 `,{tex:{value:buffer.texture}})
 
+const lakeTarget=new T.WebGLRenderTarget(448,256),waterLevel={value:-100},clipLevel={value:-999}
+const lakes=[[655,514],[768,570],[700,593],[867,281],[1062,522],[1058,476],[1097,430],[793,816],[750,834],[458,990],[505,1092],[256,908],[405,793],[407,848],[425,941],[1295,1351],[556,168],[566,368],[386,464],[466,802],[645,828]]
 let heights
 function ground(x,z){return heights[Math.round(idx(z))*1536+Math.round(idx(x))]||0}
 async function build(){
- heights=new Int16Array(await (await fetch('range.bin')).arrayBuffer())
- const tex=await new T.TextureLoader().loadAsync('forest.jpg')
+ heights=new Int16Array(await (await fetch('range.bin?v=3')).arrayBuffer())
+ const [tex,habitat]=await Promise.all(['forest.jpg?v=3','habitat.png'].map(url=>new T.TextureLoader().loadAsync(url)))
  tex.anisotropy=4
  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
  const w=min(96,767-col*96),h=min(96,767-row*96)
@@ -87,29 +89,79 @@ async function build(){
  g.attributes.uv.setXY(i,(X+.5)/1536,1-(Z+.5)/1536)
  }
  paint(g,`
- if(p.y<.4)discard; c=texture2D(tex,st).rgb;
- float r=n(p.xz*.17)+.5*n(p.xz*.52);
- c*=.81+.25*r;
+ if(p.y<max(.4,clipLevel))discard; c=texture2D(tex,st).rgb;
+ vec3 mask=texture2D(habitat,st).rgb;
+ vec2 q=vec2(p.x+.54*p.z,p.y+.31*p.z);
+ float ridge=n(q*.045)*.52+n(q*.13)*.31+n(q*.51)*.17;
+ float seam=abs(fract(q.y*.043+ridge*2.+q.x*.022)-.5);
+ float detail=n(p.xz*.18)+.5*n(p.xz*.48);
+ c*=.87+.17*detail;
+ c*=mix(.72+.63*ridge-.07*smoothstep(.39,.5,seam),.64+.45*detail,mask.g);
  c=mix(c,c*vec3(.89,1.04,1.16),mode);
- float haze=1.-exp(-pow(dist*.000089,1.45));
- c=mix(c,mix(vec3(.424,.561,.683),mist,smoothstep(2400.,24000.,dist)),haze);
+ if(mask.r>.015){
+  vec2 at=sc.xy/sc.w*.5+.5;
+  float ripple=n(p.xz*vec2(.08,.37)+time*.45)-.5;
+  vec3 lake=mix(vec3(.09,.54,.51),vec3(.012,.32,.39),smoothstep(.08,.68,mask.r));
+  if(abs(p.y-waterLevel)<4.){
+   vec3 ref=texture2D(reflection,vec2(1.-at.x,at.y)+vec2(.004,.025)*ripple).rgb;
+   lake=mix(lake,ref,.22+.58*pow(1.-abs(d.y),2.));
+  }
+  lake+=.045*ripple+.055*mask.b;
+  c=mix(c,lake,smoothstep(.06,.21,mask.r));
+ }
+ float haze=1.-exp(-pow(dist*.000078,1.45));
+ c=mix(c,mix(mix(vec3(.49,.48,.61),vec3(.424,.561,.683),mode),mist,smoothstep(2400.,24000.,dist)),haze);
  c=mix(c,mist,smoothstep(18300.,25400.,dist));
- `,{tex:{value:tex}})
+ `,{tex:{value:tex},habitat:{value:habitat},waterLevel,clipLevel,reflection:{value:lakeTarget.texture}})
  }
- const atlas=treeAtlas();atlas.repeat.set(1/8,.5);atlas.offset.y=.5
- const mat=new T.MeshBasicMaterial({map:atlas,alphaTest:.22,side:T.DoubleSide})
- scene.fog=new T.FogExp2(0x607d90,.00027)
- const obj=new T.Object3D(),quad=new T.PlaneGeometry(1,1).translate(0,.42,0)
+ const atlas=treeAtlas()
+ const map=document.createElement('canvas');map.width=map.height=1536
+ const ctx=map.getContext('2d');ctx.drawImage(habitat.image,0,0)
+ const data=ctx.getImageData(0,0,1536,1536).data
+ const mat=new T.ShaderMaterial({
+ uniforms:{atlas:{value:atlas},mode},side:T.DoubleSide,
+ vertexShader:`attribute vec4 tree;attribute vec2 style;varying vec2 st;varying vec3 tint;
+ void main(){
+ vec3 root=tree.xyz;
+ float dist=distance(cameraPosition,root);
+ float h=tree.w*(1.-smoothstep(1900.,3400.,dist));
+ vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
+ vec3 p=root+h*(right*position.x*.84+vec3(0.,uv.y-.13,0.));
+ st=vec2((uv.x+mod(style.x,4.))/8.,(uv.y+floor(style.x/4.))*.5);
+ tint=mix(vec3(.54,.69,.75),vec3(1.85,1.34,.78),style.y)*(.63+.74*uv.y);
+ gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+ }`,
+ fragmentShader:`uniform sampler2D atlas;uniform float mode;varying vec2 st;varying vec3 tint;
+ void main(){
+ vec4 t=texture2D(atlas,st);if(t.a<.16)discard;
+ vec3 c=pow(t.rgb,vec3(.4545))*tint;
+ gl_FragColor=vec4(mix(c,mix(vec3(.49,.48,.61),vec3(.424,.561,.683),mode),1.-exp(-pow((gl_FragCoord.z/gl_FragCoord.w)*.00015,1.25))),1.);
+ }`})
+ const quad=new T.PlaneGeometry(1,1)
+ let seed=91
+ const random=()=> (seed=seed*16807%2147483647)/2147483647
  for(let j=0;j<24;j++)for(let i=0;i<24;i++){
- const density=mobile?1450:3600,m=new T.InstancedMesh(quad,mat,density)
- let k=0
- for(let l=0;l<density;l++){
- const x=unit(i*64+rand()*64),z=unit(j*64+rand()*64),y=ground(x,z)
- if(y<4||y>1250+rand()*220||abs(ground(x+25,z)-y)>21||abs(ground(x,z+25)-y)>21)continue
- const h=21+rand()*27
- obj.position.set(x,y,z);obj.rotation.y=rand()*PI;obj.scale.set(h*.76,h,1);obj.updateMatrix();m.setMatrixAt(k++,obj.matrix)
+ const trees=[],styles=[]
+ for(let l=0;l<(mobile?5600:8500);l++){
+ const X=i*64+random()*64,Z=j*64+random()*64
+ const k=(Math.floor(X)+1536*Math.floor(Z))*4
+ if(data[k]||data[k+1]<random()*255||X<1||Z<1||X>=1535||Z>=1535)continue
+ const a=Math.floor((X-1)*.5)*2+1,b=Math.floor((Z-1)*.5)*2+1
+ const f=(X-a)*.5,g=(Z-b)*.5,o=a+b*1536
+ const y=f+g<=1?heights[o]*(1-f-g)+heights[o+2]*f+heights[o+3072]*g:
+ heights[o+3074]*(f+g-1)+heights[o+2]*(1-g)+heights[o+3072]*(1-f)
+ if(y<6||y>1510)continue
+ trees.push(unit(X),y,unit(Z),(23+random()*26)*min(1,(1650-y)/350))
+ styles.push(Math.floor(random()*8),data[k+2]/255)
  }
- m.count=k;if(k){m.userData.center=new V(unit(i*64+32),0,unit(j*64+32));scene.add(m)}
+ if(!styles.length)continue
+ const geo=new T.InstancedBufferGeometry().copy(quad)
+ geo.setAttribute('tree',new T.InstancedBufferAttribute(new Float32Array(trees),4))
+ geo.setAttribute('style',new T.InstancedBufferAttribute(new Float32Array(styles),2))
+ geo.instanceCount=styles.length/2
+ geo.boundingSphere=new T.Sphere(new V(unit(i*64+32),700,unit(j*64+32)),1430)
+ const m=new T.Mesh(geo,mat)
+ m.userData.center=geo.boundingSphere.center;scene.add(m)
  }
  load.hidden=true;requestAnimationFrame(loop)
 }
@@ -157,7 +209,7 @@ onkeydown=e=>{
  if(k==='KeyP'&&!photo)pause.click()
  if(k==='Space'){e.preventDefault();if(photo)snap.click();else toggle()}
  if(photo&&k==='KeyG')grid.hidden=!grid.hidden
- if(k==='KeyR'&&!photo){resetView();x=unit(715);z=unit(1120);yaw=.66;y=670;pitch=bank=0}
+ if(k==='KeyR'&&!photo){resetView();relocate(0)}
 }
 onkeyup=e=>keys[e.code]=false
 onblur=()=>keys={}
@@ -209,11 +261,40 @@ canvas.onpointermove=e=>{
 canvas.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*.0015))}
 onresize=()=>{R.setSize(innerWidth,innerHeight);R.setPixelRatio(min(devicePixelRatio,mobile?1.1:1.4));camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
 onresize()
+const flights=[
+ ['Howe Sound',715,1120,670,.66],
+ ['Lake Lovely Water',704,495,1780,-1.88],
+ ['Tantalus Range',563,435,2700,-.88],
+ ['Forest Lakes',442,1038,1580,.32],
+ ['Squamish Estuary',926,978,480,.18]]
+let route=0
+function relocate(i){
+ route=i;resetView();bank=pitch=0
+ const [name,X,Z,h,heading]=flights[i]
+ x=unit(X);z=unit(Z);y=max(h,ground(x,z)+200);yaw=heading
+ message(name)
+}
+place.onclick=()=>relocate((route+1)%flights.length)
 function draw(){
  sky.userData.update()
  camera.fov=photo?fov:51;camera.updateProjectionMatrix()
  plane.visible=false;sea.visible=false
  mirror.copy(camera);mirror.position.y*=-1;mirror.rotation.set(-camera.rotation.x,camera.rotation.y,-camera.rotation.z,'YXZ')
+ let closest=3600
+ waterLevel.value=-100
+ for(const [a,b] of lakes){
+ const distance=Math.hypot(unit(a)-x,unit(b)-z)
+ if(distance<closest){closest=distance;waterLevel.value=ground(unit(a),unit(b))}
+ }
+ if(waterLevel.value>0){
+ mirror.position.y+=2*waterLevel.value
+ clipLevel.value=waterLevel.value+3
+ for(const m of scene.children)if(m.material?.uniforms?.reflection)m.material.uniforms.reflection.value=null
+ R.setRenderTarget(lakeTarget);R.render(scene,mirror)
+ for(const m of scene.children)if(m.material?.uniforms?.reflection)m.material.uniforms.reflection.value=lakeTarget.texture
+ clipLevel.value=-999
+ mirror.position.y=-camera.position.y
+ }
  sky.position.copy(mirror.position)
  R.setRenderTarget(buffer);R.render(scene,mirror);R.setRenderTarget(null)
  sky.position.copy(camera.position);sea.visible=true;plane.visible=!photo;R.render(scene,camera)
@@ -235,7 +316,8 @@ function loop(now){
  for(let i=0;i<=500;i+=25)floor=max(floor,ground(x+i*sin(yaw),z-i*cos(yaw))+128-i*.42)
  y=max(y+(max(y,floor)-y)*dt*3,ground(x,z)+90)
  }
- place.textContent=idx(z)>945?'Howe Sound':idx(x)<810?'Tantalus Range':idx(x)>1010?'Coast Mountains':idx(z)>740?'Squamish Estuary':'Squamish Valley'
+ place.textContent=idx(z)>985?'Howe Sound':idx(x)<810?'Tantalus Range':idx(x)>1010?'Coast Mountains':idx(z)>740?'Squamish Estuary':'Squamish Valley'
+ for(const [name,X,Z] of flights.slice(1,4))if(Math.hypot(idx(x)-X,idx(z)-Z)<80)place.textContent=name
  plane.position.set(x,y+sin(time.value*2)*.23,z)
  plane.rotation.set(pitch,-yaw,-bank*.68,'YXZ')
  const ease=1-Math.exp(-14*dt)
@@ -253,5 +335,7 @@ function loop(now){
  for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4400
  draw()
 }
+
+
 
 
