@@ -16,29 +16,29 @@ for X,Z,h in [(655,514,1148),(768,570,990),(700,593,1331),(867,281,403),(1062,52
  a[nd.binary_dilation(area,iterations=3)]=h
  print(X,Z,area.sum())
 clip=lambda t:np.clip(t,0,1)
-a=(a-2-8*clip((980-z)/160))*1.23
+a=(a-2-8*clip((980-z)/160))*1.03
 rng=np.random.default_rng(51)
 def noise(n):return np.array(Image.fromarray(rng.standard_normal((n,n)).astype('f')).resize((1536,1536)))
 n=noise(110)*.55+noise(510)*.35+noise(1536)*.4
-a+=clip((a-950)/800)*clip(1-nd.maximum_filter(wet,7))*((a-nd.gaussian_filter(a,4))*.22+noise(1280)*3)
+a=nd.gaussian_filter(a,.63)
 a.round().astype('<i2').tofile('range.bin')
 v,u=np.gradient(a/24.7)
 s=np.hypot(u,v)
 shadow=a.copy()
 for i in range(1,340):
- shadow[i:]=np.maximum(shadow[i:],np.roll(a[:-i],round(.46*i),1)-i*6.1)
-lit=clip((.46*u+v+.265)/np.sqrt(1+s*s))
-sun=lit*clip(1-(shadow-a)/75)
+ shadow[i:]=np.maximum(shadow[i:],np.roll(a[:-i],round(.08*i),1)-i*5.0)
+lit=clip((.08*u+v+.205)/np.sqrt(1+s*s))
+sun=lit*clip(1-(shadow-a)/140)
 def mix(c,d,t):return np.array(c)+(np.array(d)-c)*clip(t)[...,None]
 patch=noise(66)*.58+noise(250)*.33
-rock=clip((s-.77)*2.8+n*.51+clip((a-1380+patch*130)/360)*1.5)
-snow=clip((a-1540-s*450+v*95+patch*85)/135+n*.79)
-base=mix([24,64,61],[95,122,69],.37+patch*.37+n*.22)
-base=mix(base,mix([109,105,110],[179,157,135],.44+patch*.26+n*.37),rock)
+rock=clip((s-.77)*2.8+n*.27+clip((a-1230+patch*72)/360)*1.5)
+snow=clip((a-1460-s*365+v*95+patch*47)/135+n*.41)
+base=mix([29,69,67],[93,123,83],.39+patch*.21+n*.14)
+base=mix(base,mix([100,103,117],[180,168,149],.42+patch*.13+n*.2),rock)
 base=mix(base,[249,244,241],snow)
 base=mix(base,[127,139,74],(8-a)/6)
 ao=clip(.91+(a-nd.gaussian_filter(a,5))/190)
-col=base*(np.array([.56,.68,.85])+sun[...,None]*[1.66,1.28,.79]+lit[...,None]*[.17,.13,.11])*(1+n[...,None]*.18)*ao[...,None]
+col=base*(np.array([.6,.71,.84])+sun[...,None]*[1.55,1.16,.67]+lit[...,None]*[.17,.13,.11])*(1+n[...,None]*.09)*ao[...,None]
 col+=snow[...,None]*[19,21,22]
 Image.fromarray(col.clip(0,255).astype('B')).save('forest.jpg',quality=96)
 Image.fromarray(np.stack([clip(wet/12),clip((1-rock)*(1-snow)*(.78+.24*patch))*(wet==0),clip(sun*1.7+.12),],2).__mul__(255).astype('B')).save('habitat.png')

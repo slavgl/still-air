@@ -42,7 +42,7 @@ function paint(geometry,code,uniforms={}){
  fragmentShader:`varying vec3 p;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex,habitat,reflection;uniform float waterLevel,clipLevel;
  ${noise}
  void main(){
- vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.46,mix(.245,.57,mode),-1.));
+ vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.08,mix(.21,.49,mode),-1.));
  float dist=length(p-cameraPosition),g=max(0.,dot(d,sun));
  vec3 mist=mix(vec3(.82,.68,.67),vec3(.76,.846,.89),mode);
  vec3 c;
@@ -56,24 +56,24 @@ const sea=paint(new T.PlaneGeometry(42000,42000).rotateX(-PI/2),`
  vec2 uv=sc.xy/sc.w*.5+.5;
  vec2 q=p.xz*.038;
  float f=n(q*vec2(1.,4.)+time*.5)*.65+n(q*.29-time*.2)*.35;
- vec2 at=vec2(1.-uv.x,uv.y)+(f-.5)*vec2(.003,.010);
+ vec2 at=vec2(uv.x,1.-uv.y)+(f-.5)*vec2(.003,.010);
  vec3 ref=texture2D(tex,at).rgb*.4;
  for(int i=1;i<4;i++){
  vec2 off=vec2(.001,.005)*float(i);
  ref+=.1*(texture2D(tex,at+off).rgb+texture2D(tex,at-off).rgb);
  }
- c=mix(vec3(.015,.358,.433)+.078*n(q*.009),ref,.18+.48*pow(1.-abs(d.y),3.));
- c+=.067*(f-.5)+vec3(1.,.81,.53)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),34.)*smoothstep(.53,.8,f);
+ c=mix(vec3(.015,.358,.433)+.078*n(q*.009),ref,.2+.63*pow(1.-abs(d.y),3.));
+ c+=.067*(f-.5)+vec3(1.,.81,.53)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),135.)*smoothstep(.53,.8,f);
  c=mix(c,mist,smoothstep(5000.,16000.,dist));
 `,{tex:{value:buffer.texture}})
 
-const lakeTarget=new T.WebGLRenderTarget(448,256),waterLevel={value:-100},clipLevel={value:-999}
+const lakeTarget=new T.WebGLRenderTarget(mobile?512:800,mobile?288:450),waterLevel={value:-100},clipLevel={value:-999}
 const lakes=[[655,514],[768,570],[700,593],[867,281],[1062,522],[1058,476],[1097,430],[793,816],[750,834],[458,990],[505,1092],[256,908],[405,793],[407,848],[425,941],[1295,1351],[556,168],[566,368],[386,464],[466,802],[645,828]]
 let heights
 function ground(x,z){return heights[Math.round(idx(z))*1536+Math.round(idx(x))]||0}
 async function build(){
- heights=new Int16Array(await (await fetch('range.bin?v=3')).arrayBuffer())
- const [tex,habitat]=await Promise.all(['forest.jpg?v=3','habitat.png'].map(url=>new T.TextureLoader().loadAsync(url)))
+ heights=new Int16Array(await (await fetch('range.bin?v=5')).arrayBuffer())
+ const [tex,habitat]=await Promise.all(['forest.jpg?v=5','habitat.png'].map(url=>new T.TextureLoader().loadAsync(url)))
  tex.anisotropy=4
  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
  const w=min(96,767-col*96),h=min(96,767-row*96)
@@ -87,26 +87,34 @@ async function build(){
  paint(g,`
  if(p.y<max(.4,clipLevel))discard; c=texture2D(tex,st).rgb;
  vec3 mask=texture2D(habitat,st).rgb;
- vec2 q=vec2(p.x+.54*p.z,p.y+.31*p.z);
- float ridge=n(q*.045)*.52+n(q*.13)*.31+n(q*.51)*.17;
- float seam=abs(fract(q.y*.043+ridge*2.+q.x*.022)-.5);
- float detail=n(p.xz*.18)+.5*n(p.xz*.48);
- c*=.87+.17*detail;
- c*=mix(.72+.63*ridge-.07*smoothstep(.39,.5,seam),.64+.45*detail,mask.g);
+ // Granite grain and fine fractures fade with the pixel footprint.
+ vec2 q=vec2(p.x+.47*p.z,p.y-.22*p.x+.16*p.z);
+ float flakes=n(q*.083)+.52*n(q*.24);
+ float detail=n(p.xz*.17)+.52*n(p.xz*.43);
+ float attenuation=1.-smoothstep(4.,40.,length(fwidth(p)));
+ float facets=n(q*vec2(.027,.009)+n(q*.007)*.8);
+ float strata=abs(n(q*vec2(.085,.021)+facets)-.54);
+ float rock=1.+.25*(facets-.5)+.22*(strata-.2);
+ float crowns=n(p.xz*.071)+.5*n(p.xz*.13);
+ c*=mix(rock,.80+.25*crowns,mask.g);
+
+ c*=1.+attenuation*mix((flakes-.76)*.32,(detail-.76)*.41,mask.g);
  c=mix(c,c*vec3(.89,1.04,1.16),mode);
  if(mask.r>.015){
   vec2 at=sc.xy/sc.w*.5+.5;
   float ripple=n(p.xz*vec2(.08,.37)+time*.45)-.5;
   vec3 lake=mix(vec3(.09,.54,.51),vec3(.012,.32,.39),smoothstep(.08,.68,mask.r));
   if(abs(p.y-waterLevel)<4.){
-   vec3 ref=texture2D(reflection,vec2(1.-at.x,at.y)+vec2(.004,.025)*ripple).rgb;
-   lake=mix(lake,ref,.22+.58*pow(1.-abs(d.y),2.));
+   vec3 ref=texture2D(reflection,vec2(at.x,1.-at.y)+vec2(.002,.011)*ripple).rgb;
+   lake=mix(lake,ref,.25+.61*pow(1.-abs(d.y),3.));
   }
-  lake+=.045*ripple+.055*mask.b;
+  lake+=.028*ripple+vec3(1.,.65,.33)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),165.)*smoothstep(-.18,.41,ripple);
   c=mix(c,lake,smoothstep(.06,.21,mask.r));
  }
- float haze=1.-exp(-pow(dist*.000078,1.45));
- c=mix(c,mix(mix(vec3(.49,.48,.61),vec3(.424,.561,.683),mode),mist,smoothstep(2400.,24000.,dist)),haze);
+ float haze=1.-exp(-pow(dist*.00010,1.28));
+ c+=vec3(.24,.108,.042)*pow(g,7.)*(1.-exp(-dist*.00033))*(1.-mode);
+ 
+ c=mix(c,mix(mix(vec3(.47,.47,.59),vec3(.424,.561,.683),mode),mist,smoothstep(2000.,16700.,dist)),haze);
  c=mix(c,mist,smoothstep(18300.,25400.,dist));
  `,{tex:{value:tex},habitat:{value:habitat},waterLevel,clipLevel,reflection:{value:lakeTarget.texture}})
  }
@@ -114,26 +122,45 @@ async function build(){
  const map=document.createElement('canvas');map.width=map.height=1536
  const ctx=map.getContext('2d');ctx.drawImage(habitat.image,0,0)
  const data=ctx.getImageData(0,0,1536,1536).data
+ // A tapered crown with intersecting sprays. Each tree has a solid center
+ // from above, with the original Douglas fir silhouette around the perimeter.
+ const quad=new T.BufferGeometry(),verts=[],uvs=[]
+ for(let j=0;j<5;j++){
+  const a=j*2*PI/5,b=(j+1)*2*PI/5
+  verts.push(.165*cos(a),.14,.165*sin(a),0,1,0,.165*cos(b),.14,.165*sin(b))
+  uvs.push(.4,.27,.5,.88,.6,.27)
+ }
+ for(let j=0;j<2;j++){
+  const a=PI*.5*j
+  for(const [u,v] of [[0,0],[1,0],[0,1],[0,1],[1,0],[1,1]]){
+   verts.push((u-.5)*.78*cos(a),v-.06,(u-.5)*.78*sin(a));uvs.push(u,v)
+  }
+ }
+ quad.setAttribute('position',new T.Float32BufferAttribute(verts,3))
+ quad.setAttribute('uv',new T.Float32BufferAttribute(uvs,2))
  const mat=new T.ShaderMaterial({
- uniforms:{atlas:{value:atlas},mode},side:T.DoubleSide,
- vertexShader:`attribute vec4 tree;attribute vec2 style;varying vec2 st;varying vec3 tint;
+ uniforms:{atlas:{value:atlas},canopy:{value:tex},mode,clipLevel},side:T.DoubleSide,
+ vertexShader:`uniform sampler2D canopy;varying vec4 groundTint;attribute vec4 tree;attribute vec2 style;varying vec2 st;varying vec3 tint;varying float elevation;
  void main(){
  vec3 root=tree.xyz;
  float dist=distance(cameraPosition,root);
- float h=tree.w*(1.-smoothstep(1900.,3400.,dist));
- vec3 right=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]);
- vec3 p=root+h*(right*position.x*.84+vec3(0.,uv.y-.13,0.));
- st=vec2((uv.x+mod(style.x,4.))/8.,(uv.y+floor(style.x/4.))*.5);
- tint=mix(vec3(.54,.69,.75),vec3(1.85,1.34,.78),style.y)*(.63+.74*uv.y);
+ groundTint=vec4(texture2D(canopy,vec2(.5)+root.xz*vec2(1.,-1.)/37969.).rgb,smoothstep(260.,1950.,dist));
+ float h=tree.w*(1.-smoothstep(1900.,3300.,dist));
+ float a=style.x*3.74;
+ vec3 local=position;
+ local.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*position.xz;
+ vec3 p=root+h*local;elevation=p.y;
+ st=vec2((uv.x+mod(floor(style.x),4.))/8.,(uv.y+floor(style.x/4.))*.5);
+ tint=mix(vec3(.59,.76,.87),vec3(1.61,1.35,.87),style.y)*(.56+.68*uv.y+.33*local.z);
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`,
- fragmentShader:`uniform sampler2D atlas;uniform float mode;varying vec2 st;varying vec3 tint;
+ fragmentShader:`varying vec4 groundTint;uniform sampler2D atlas;uniform float mode,clipLevel;varying vec2 st;varying vec3 tint;varying float elevation;
  void main(){
- vec4 t=texture2D(atlas,st);if(t.a<.16)discard;
- vec3 c=pow(t.rgb,vec3(.4545))*tint;
- gl_FragColor=vec4(mix(c,mix(vec3(.49,.48,.61),vec3(.424,.561,.683),mode),1.-exp(-pow((gl_FragCoord.z/gl_FragCoord.w)*.00015,1.25))),1.);
+ vec4 t=texture2D(atlas,st);if(t.a<.24||elevation<clipLevel)discard;
+ vec3 c=mix(pow(t.rgb,vec3(.4545))*tint,groundTint.rgb,groundTint.w*.83+.17);
+ float haze=1.-exp(-pow((gl_FragCoord.z/gl_FragCoord.w)*.00011,1.28));
+ gl_FragColor=vec4(mix(c,mix(vec3(.47,.47,.59),vec3(.424,.561,.683),mode),haze),1.);
  }`})
- const quad=new T.PlaneGeometry(1,1)
  let seed=91
  const random=()=> (seed=seed*16807%2147483647)/2147483647
  for(let j=0;j<24;j++)for(let i=0;i<24;i++){
@@ -141,14 +168,14 @@ async function build(){
  for(let l=0;l<(mobile?5600:8500);l++){
  const X=i*64+random()*64,Z=j*64+random()*64
  const k=(Math.floor(X)+1536*Math.floor(Z))*4
- if(data[k]||data[k+1]<random()*255||X<1||Z<1||X>=1535||Z>=1535)continue
+ if(data[k]||data[k+1]<random()*220||X<1||Z<1||X>=1535||Z>=1535)continue
  const a=Math.floor((X-1)*.5)*2+1,b=Math.floor((Z-1)*.5)*2+1
  const f=(X-a)*.5,g=(Z-b)*.5,o=a+b*1536
  const y=f+g<=1?heights[o]*(1-f-g)+heights[o+2]*f+heights[o+3072]*g:
  heights[o+3074]*(f+g-1)+heights[o+2]*(1-g)+heights[o+3072]*(1-f)
  if(y<6||y>1510)continue
- trees.push(unit(X),y,unit(Z),(23+random()*26)*min(1,(1650-y)/350))
- styles.push(Math.floor(random()*8),data[k+2]/255)
+ trees.push(unit(X),y,unit(Z),(16+random()*21)*min(1,(1510-y)/350))
+ styles.push(random()*7.999,data[k+2]/255)
  }
  if(!styles.length)continue
  const geo=new T.InstancedBufferGeometry().copy(quad)
@@ -162,7 +189,7 @@ async function build(){
  load.hidden=true;requestAnimationFrame(loop)
 }
 build()
-let x=unit(715),z=unit(1120),y=670,yaw=.66,bank=0,pitch=0,photo=false,paused=false,aim=0,tilt=0,fov=50,last=0,keys={},timer
+let x=unit(715),z=unit(1120),y=670,yaw=.49,bank=0,pitch=0,photo=false,paused=false,aim=0,tilt=0,fov=50,last=0,keys={},timer
 const db=new Promise(resolve=>{
  const req=indexedDB.open('StillAir',1)
  req.onupgradeneeded=()=>req.result.createObjectStore('shots',{autoIncrement:true})
@@ -174,9 +201,33 @@ async function shots(action='count',arg){
 }
 const refresh=async()=>count.textContent=await shots()
 refresh()
-function toggle(){
- zoom.value=39;photo=!photo;hud.hidden=photo;finder.hidden=!photo;aim=yaw+az;tilt=-.157-el-.111*clamp(range-1,0,1);fov=50;fingers.clear()
+let powers=[1,1],choosing=false,selfie=false,magnification=1,portraitAz=0,portraitTilt=0
+const cameraLabel=cam.innerHTML
+function selectMode(state){
+ choosing=state;choose.hidden=!state
+ cam.innerHTML=state?'Cancel':cameraLabel
 }
+function toggle(){
+ if(!photo){selectMode(!choosing);return}
+ photo=false;finder.hidden=true;hud.hidden=false;fingers.clear()
+}
+function setPower(n){
+ magnification=clamp(n,1,10)
+ zoom.textContent=Number(magnification.toFixed(1))+'×'
+}
+function compose(px,py){
+ const pointer=new T.Vector2(px/innerWidth*2-1,1-py/innerHeight*2)
+ const ray=new T.Raycaster();ray.setFromCamera(pointer,camera)
+ selfie=ray.intersectObject(plane,true).some(hit=>hit.object!==plane.userData.prop)
+ const target=selfie?null:ray.intersectObjects(scene.children.filter(m=>m.material?.uniforms?.habitat||m===sea),false).find(h=>h.point.y>=0)
+ const dir=target?target.point.clone().sub(plane.position).normalize():ray.ray.direction
+ aim=Math.atan2(dir.x,-dir.z);tilt=Math.asin(dir.y)
+ portraitAz=yaw+az;portraitTilt=clamp(.298+el,-.21,1.48)
+ powers=[1,1];keys={};selectMode(false);photo=true;hud.hidden=true;finder.hidden=false;fingers.clear();setPower(1)
+}
+flip.onclick=()=>{powers[+selfie]=magnification;selfie=!selfie;setPower(powers[+selfie])}
+guide.onclick=()=>grid.hidden=!grid.hidden
+zoom.onclick=()=>setPower([1,2,3,5,7,10].find(n=>n>magnification+.01)||1)
 cam.onclick=back.onclick=toggle
 pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶':'Ⅱ'}
 light.onclick=()=>mode.value=1-mode.value
@@ -187,23 +238,46 @@ roll.onclick=async()=>{
  el.innerHTML='<img src="'+a.src+'"><div class=row>'+a.title+' · '+a.mm+' mm　<a href="'+a.src+'" download="'+a.title+'.jpg">Download ↓</a></div>'
  photos.append(el)
  }
- if(!photos.children.length)photos.textContent='Press C to compose your first picture, then Space to take it.'
+ if(!photos.children.length)photos.textContent='Tap Camera, then pick the scenery or your plane to frame your first shot.'
 }
 closeRoll.onclick=()=>album.hidden=true
 function message(t){toast.hidden=false;toast.textContent=t;clearTimeout(timer);timer=setTimeout(()=>toast.hidden=true,1700)}
-const mm=()=>Math.round(12/Math.tan(fov*PI/360))
+const mm=()=>Math.round(12/(selfie?.22:.425)*magnification)
+again.onclick=()=>{proof.hidden=true}
+resumeFlight.onclick=()=>{proof.hidden=true;toggle()}
+sharePhoto.onclick=async()=>{
+ const file=new File([await (await fetch(printPhoto.src)).blob()],savePhoto.download,{type:'image/jpeg'})
+ try{await navigator.share({files:[file]})}catch(e){if(e.name!=='AbortError')message('Use Download to keep a copy')}
+}
 snap.onclick=async()=>{
- draw()
- const src=R.domElement.toDataURL('image/jpeg',.96)
- try{await shots('add',{src,title:place.textContent,mm:mm()});refresh();message('Saved to film roll')}catch{message('Could not save • Check browser storage')}
+ if(!proof.hidden)return
+ const dpr=R.getPixelRatio()
+ let src
+ try{
+  R.setDrawingBufferSize(1800,1200,1)
+  draw(true)
+  src=canvas.toDataURL('image/jpeg',.96)
+ }finally{
+  R.setDrawingBufferSize(innerWidth,innerHeight,dpr);draw()
+ }
+ printPhoto.src=savePhoto.href=src
+ savePhoto.download='Still Air - '+place.textContent+' - '+Date.now()+'.jpg'
+ where.textContent=place.textContent
+ stamp.textContent='SQUAMISH   /   BC\n'+Math.round(y)+' M   '+mm()+' MM'
+ sharePhoto.hidden=!navigator.share
+ savedStatus.textContent='Saving…';proof.hidden=false
+ gate.animate([{background:'#fff9'},{background:'transparent'}],{duration:240})
+ try{await shots('add',{src,title:place.textContent+(selfie?" · Floatplane":""),mm:mm()});refresh();savedStatus.textContent='Saved to roll'}catch{savedStatus.textContent='Storage full'}
 }
 onkeydown=e=>{
  if(e.repeat)return
  const k=e.code;keys[k]=true
+ if(!proof.hidden){if(k==='Escape'||k==='Space')again.click();return}
  if(!album.hidden){if(k==='Escape')closeRoll.click();return}
- if(k==='KeyC'||photo&&k==='Escape')toggle()
+ if(k==='KeyC'||k==='KeyB'||(photo||choosing)&&k==='Escape')toggle()
+ if(photo&&k==='KeyF')flip.click()
  if(k==='KeyP'&&!photo)pause.click()
- if(k==='Space'){e.preventDefault();if(photo)snap.click();else toggle()}
+ if(k==='Space'){e.preventDefault();if(photo)snap.click();else if(choosing)compose(innerWidth/2,innerHeight/2);else toggle()}
  if(photo&&k==='KeyG')grid.hidden=!grid.hidden
  if(k==='KeyR'&&!photo){resetView();relocate(0)}
 }
@@ -215,7 +289,7 @@ for(const b of document.querySelectorAll('[data-key]')){
  b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>keys[b.dataset.key]=false
  b.oncontextmenu=e=>e.preventDefault()
 }
-zoom.oninput=()=>fov=89-Number(zoom.value)
+let tap=null
 // Only pointers that start in the scene can participate in a pinch.
 const fingers=new Map(),canvas=R.domElement
 let orbit=0,elevation=0,scale=1,az=0,el=0,range=1
@@ -224,7 +298,7 @@ function resetView(){
 }
 centerView.onclick=resetView
 function zoomBy(factor){
- if(photo){fov=clamp(fov/factor,9,80);zoom.value=89-fov}
+ if(photo)setPower(magnification*factor)
  else scale=clamp(scale*factor,.34,min(2.35,1.68*max(1,camera.aspect)))
 }
 function span(){
@@ -232,20 +306,29 @@ function span(){
  return max(1,Math.hypot(a.x-b.x,a.y-b.y))
 }
 canvas.onpointerdown=e=>{
+ tap=choosing&&!fingers.size?[e.clientX,e.clientY]:null
  canvas.setPointerCapture(e.pointerId)
  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
 }
-canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>fingers.delete(e.pointerId)
+canvas.onpointerup=e=>{
+ if(tap&&choosing&&fingers.has(e.pointerId))compose(e.clientX,e.clientY)
+ tap=null;fingers.delete(e.pointerId)
+}
+canvas.onpointercancel=canvas.onlostpointercapture=e=>fingers.delete(e.pointerId)
 canvas.onpointermove=e=>{
  const pt=fingers.get(e.pointerId)
  if(!pt)return
+ if(tap&&Math.hypot(tap[0]-e.clientX,tap[1]-e.clientY)>6)tap=null
  const before=fingers.size===2?span():0
  let dx=e.clientX-pt.x,dy=e.clientY-pt.y
  pt.x=e.clientX;pt.y=e.clientY
  if(before){zoomBy(span()/before);return}
  if(fingers.size!==1)return
- if(photo){
-  const speed=fov*.01745/innerHeight
+ if(photo&&selfie){
+  portraitAz+=dx*PI/min(820,innerWidth*.8)
+  portraitTilt=clamp(portraitTilt+dy*1.65/min(650,innerHeight*.72),-.26,1.48)
+ }else if(photo){
+  const speed=.85/(gate.clientHeight*magnification)
   aim-=dx*speed;tilt=clamp(tilt+dy*speed,-1.56,1.45)
  }else{
   if(abs(dy)<abs(dx)*.24)dy=0
@@ -258,10 +341,10 @@ canvas.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*.0015))}
 onresize=()=>{R.setSize(innerWidth,innerHeight);R.setPixelRatio(min(devicePixelRatio,mobile?1.1:1.4));camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
 onresize()
 const flights=[
- ['Howe Sound',715,1120,670,.66],
- ['Lake Lovely Water',704,495,1780,-1.88],
- ['Tantalus Range',563,435,2700,-.88],
- ['Forest Lakes',442,1038,1580,.32],
+ ['Howe Sound',715,1120,670,.49],
+ ['Lake Lovely Water',704,495,1560,-1.88],
+ ['Tantalus Range',563,435,2350,-.88],
+ ['Forest Lakes',442,1038,1350,.32],
  ['Squamish Estuary',926,978,480,.18]]
 let route=0
 function relocate(i){
@@ -271,9 +354,13 @@ function relocate(i){
  message(name)
 }
 place.onclick=()=>relocate((route+1)%flights.length)
-function draw(){
+function draw(capture=false){
  sky.userData.update()
- camera.fov=photo?fov:51;camera.updateProjectionMatrix()
+ camera.aspect=capture?1.5:innerWidth/innerHeight
+ const crop=photo&&!capture?gate.getBoundingClientRect().height/innerHeight:1
+ sky.material.uniforms.finderScale.value=1/crop
+ camera.fov=photo?2*Math.atan((selfie?.22:.425)/(magnification*crop))*180/PI:51
+ camera.updateProjectionMatrix()
  plane.visible=false;sea.visible=false
  mirror.copy(camera);mirror.position.y*=-1;mirror.rotation.set(-camera.rotation.x,camera.rotation.y,-camera.rotation.z,'YXZ')
  let closest=3600
@@ -293,15 +380,15 @@ function draw(){
  }
  sky.position.copy(mirror.position)
  R.setRenderTarget(buffer);R.render(scene,mirror);R.setRenderTarget(null)
- sky.position.copy(camera.position);sea.visible=true;plane.visible=!photo;R.render(scene,camera)
+ sky.position.copy(camera.position);sea.visible=true;plane.visible=!photo||selfie;R.render(scene,camera)
 }
 function loop(now){
  requestAnimationFrame(loop)
  const dt=min(.08,(now-last)/1000);last=now
- if(!album.hidden)return
+ if(!album.hidden||!proof.hidden)return
  const turn=+(keys.KeyD||keys.ArrowRight||0)-(keys.KeyA||keys.ArrowLeft||0),lift=+(keys.KeyW||keys.ArrowUp||0)-(keys.KeyS||keys.ArrowDown||0)
+ if(!paused||photo)time.value+=dt
  if(!photo&&!paused){
- time.value+=dt
  let dir=turn
  if(max(abs(x),abs(z))>14600 && x*sin(yaw)-z*cos(yaw)>0)dir=x*cos(yaw)+z*sin(yaw)>0?-1:1
  bank+=(dir-bank)*dt*3.6;yaw+=bank*dt*.53
@@ -314,22 +401,31 @@ function loop(now){
  }
  place.textContent=idx(z)>985?'Howe Sound':idx(x)<810?'Tantalus Range':idx(x)>1010?'Coast Mountains':idx(z)>740?'Squamish Estuary':'Squamish Valley'
  for(const [name,X,Z] of flights.slice(1,4))if(Math.hypot(idx(x)-X,idx(z)-Z)<80)place.textContent=name
- plane.position.set(x,y+sin(time.value*2)*.23,z)
+ plane.position.set(x,y+(photo?0:sin(time.value*2)*.23),z)
  plane.userData.prop.rotation.z=time.value*27
  plane.rotation.set(pitch,-yaw,-bank*.68,'YXZ')
  const ease=1-Math.exp(-14*dt)
  az+=(orbit-az)*ease;el+=(elevation-el)*ease;range+=(scale-range)*ease
  centerView.hidden=abs(orbit)+abs(elevation)+abs(scale-1)<.001
  const arm=28.46*max(1,.88/camera.aspect)/range
- const dist=arm*cos(.322+el)
- camera.position.set(x-dist*sin(yaw+az),y+arm*sin(.322+el),z+dist*cos(yaw+az))
+ const dist=arm*cos(.298+el)
+ camera.position.set(x-dist*sin(yaw+az),y+arm*sin(.298+el),z+dist*cos(yaw+az))
  if(photo){
- aim+=turn*dt;tilt=clamp(tilt+lift*dt,-1.56,1.45)
- camera.position.copy(plane.position)
- lens.textContent=mm()+' mm';light.textContent=mode.value?'Daylight':'Golden hour'
- }
- camera.rotation.set(photo?tilt:-.157-el-.111*clamp(range-1,0,1),photo?-aim:-yaw-az,photo?0:-bank*.09,'YXZ')
- for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4400
+  if(selfie){
+   portraitAz+=turn*dt;portraitTilt=clamp(portraitTilt+lift*dt,-.26,1.48)
+   const d=33*cos(portraitTilt)
+   camera.position.set(x-d*sin(portraitAz),y+33*sin(portraitTilt),z+d*cos(portraitAz))
+   camera.lookAt(plane.position)
+  }else{
+   aim+=turn*dt/magnification;tilt=clamp(tilt+lift*dt/magnification,-1.56,1.5)
+   camera.position.copy(plane.position);camera.rotation.set(tilt,-aim,0,'YXZ')
+  }
+  const degrees=Math.round((selfie?portraitAz:aim)*180/PI)
+  reading.textContent=(((degrees%360+360)%360)+'').padStart(3,'0')+'°   '+Math.round(y)+' M   '+(selfie?'AIRFRAME':'LANDSCAPE')
+  lens.textContent=mm()+' MM   3∶2'
+  light.textContent=mode.value?'☀':'◒'
+ }else camera.rotation.set(-.121-el-.111*clamp(range-1,0,1),-yaw-az,-bank*.09,'YXZ')
+ for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4380
  draw()
 }
 

@@ -2,7 +2,7 @@
 function passageSky(){
  let seed=712
  const rand=()=> (seed=seed*16807%2147483647)/2147483647
- const enhanced={value:mobile?0:1},cloudBank={value:null}
+ const enhanced={value:1},cloudBank={value:null}
  const lunarMap=null,skyPlan=new T.Vector4(.4,.1,.46,0)
  const S={fog:{color:new T.Color()},add:m=>scene.add(m)}
 const pixels=new Uint8Array(256*256*4)
@@ -117,7 +117,7 @@ const stormAirGLSL=`
  }
 `
 const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
- uniforms:{...weather,cloudBank,finderScale:{value:1},grain:{value:grain},lunarMap:{value:lunarMap},galacticPole:{value:galacticPole},meteors:{value:meteors},trails:{value:trails}},side:T.BackSide,depthWrite:false,
+ uniforms:{...weather,eyeHeight:{value:0},cloudBank,finderScale:{value:1},grain:{value:grain},lunarMap:{value:lunarMap},galacticPole:{value:galacticPole},meteors:{value:meteors},trails:{value:trails}},side:T.BackSide,depthWrite:false,
  vertexShader:`varying vec3 skyDir;varying float lens;uniform float finderScale;
  void main(){
   skyDir=position;
@@ -126,7 +126,7 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
   gl_Position=p.xyww;
  }`,
  fragmentShader:stormAirGLSL+cloudField+`varying vec3 skyDir;varying float lens;uniform sampler2D grain,lunarMap;uniform vec4 skyPlan,sunsetStyle;
- uniform float enhanced,rainfall,dusk,clouds,mistLevel,weatherTime,breeze,night,aurora,rainbow,sheetLight;
+ uniform float eyeHeight;uniform float enhanced,rainfall,dusk,clouds,mistLevel,weatherTime,breeze,night,aurora,rainbow,sheetLight;
  uniform vec3 galacticPole,stormCell;
  uniform vec4 meteors[4];uniform vec3 trails[4];
  uniform vec3 lightDir,haze;
@@ -137,7 +137,7 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
   float fade=smoothstep(.064,.22,alt)*(1.-.75*marine)*(1.-night);
   vec2 anchor=cameraPosition.xz-vec2(28.,-13.)*weatherTime;
   float slope=inversesqrt(alt*alt+.014);
-  vec2 start=(anchor+ray.xz*slope*max(230.,1150.-abs(cameraPosition.y)))/8500.+skyPlan.zx;
+  vec2 start=(anchor+ray.xz*slope*max(230.,4500.-eyeHeight))/12800.+skyPlan.zx;
   vec2 span=ray.xz*(slope*.098);
   // Estimate the pixel footprint before any neighbouring ray exits.
   // Near the horizon a single pixel can cover several noise texels.
@@ -162,7 +162,7 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
   // A grazing ray can cross 90 horizontal voxels. Keep the projected
   // distance per sample smooth as the lens tilts across the horizon.
   float travel=length(span)*128.;
-  float steps=clamp(17.+.44*travel,20.,42.);
+  float steps=${mobile?"clamp(9.+.22*travel,10.,20.)":"clamp(17.+.44*travel,20.,42.)"};
   // Distort the bank as one continuous field. Keep wisps anchored to
   // the moving deck instead of stamping them on each sampled slice.
   vec3 billow=textureGrad(grain,flow*.39,dx*.54,dy*.54).rgb-.5;
@@ -251,7 +251,7 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
    billows+=.55*lace;
   }
   // Project the moving shadow field back onto a low cloud deck.
-  vec2 deck=cameraPosition.xz+sky*max(130.,780.-cameraPosition.y);
+  vec2 deck=cameraPosition.xz+sky*max(130.,4500.-eyeHeight);
   float front=cloudCover(deck,weatherTime);
   float mass=bank*.58+curls*.19+tower*.16+billows*.07;
   float upSun=texture2D(grain,uv+.0016*sunUV).r*.58+
@@ -402,7 +402,12 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
    twilight=max(vec3(0.),mix(vec3(luminance),twilight,1.10));
    color=mix(color,mix(haze,twilight,smoothstep(0.,.068,alt)),dusk);
   }
-  if(enhanced>.5)color=throughCloud(color,dir,alt,facing,marine);
+  if(enhanced>.5){
+   float solar=length(dir-lightDir);
+   color=mix(color,throughCloud(color,dir,alt,facing,marine),smoothstep(.018,.18,solar));
+   color+=vec3(.5,.235,.069)*exp(-19.*solar);
+   color=mix(color,vec3(1.,.98,.78),1.-smoothstep(.017,.019,solar));
+  }
   if(rainfall>.001){
    // Ragged scud drifts under the shelf, dissolving into the same mist
    // as the ridges. The opaque horizon hides the far terrain boundary.
@@ -612,21 +617,22 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
    color=mix(color,dark,night);
   }
   gl_FragColor=vec4(color,1.);
-  #include <colorspace_fragment>
+  gl_FragColor=LinearTosRGB(gl_FragColor);
  }`
 }))
 sky.frustumCulled=false;sky.renderOrder=5
 if(R)S.add(sky)
 
 
- weather.sunsetStyle.value.set(-.016,.03,.38,1.04)
+ weather.sunsetStyle.value.set(-.07,.27,.15,.7)
  sky.userData.update=()=>{
+   sky.material.uniforms.eyeHeight.value=camera.position.y
    weather.weatherTime.value=time.value
    weather.dusk.value=1-mode.value
    weather.clouds.value=.39
    weather.breeze.value=.125
    weather.haze.value.setHex(mode.value?0xc4e4ed:0xc2a5a2)
-   weather.lightDir.value.set(-.46,mode.value?.57:.245,-1).normalize()
+   weather.lightDir.value.set(-.08,mode.value?.49:.21,-1).normalize()
    sun.position.copy(weather.lightDir.value)
    sun.color.setHex(mode.value?0xffedce:0xffb16c)
  }

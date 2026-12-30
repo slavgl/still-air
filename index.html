@@ -42,6 +42,40 @@ button{padding:12px 14px}
 #place{pointer-events:auto;cursor:pointer;width:fit-content;touch-action:manipulation}
 #place:after{content:' ↗';font:18px Arial;color:#ffefce}
 @media(max-width:850px){#place{font-size:21px}}
+
+#choose{position:fixed;pointer-events:none;top:21%;left:50%;transform:translateX(-50%);background:#0c202cd9;padding:11px 18px;border-radius:24px;text-align:center;font-size:13px;width:max-content;max-width:86vw}
+#finder{display:grid;place-items:center;background:none}
+#gate{position:relative;width:min(calc(100vw - 190px),129vh);aspect-ratio:3/2;box-shadow:0 0 0 150vmax #061623a6;outline:1px solid #fffa}
+#grid{opacity:.52}
+#reading,#lens{position:absolute;top:calc(100% + 6px);font:600 10px monospace;letter-spacing:1px;white-space:nowrap}
+#lens{right:0;color:#ffde93}
+#reticle{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:16%;height:6%;border-inline:1px solid #fff9}
+#reticle:before{content:'';position:absolute;top:50%;width:100%;height:1px;background:linear-gradient(90deg,#fffc 34%,transparent 34% 66%,#fffc 66%)}
+.rail{position:absolute;display:flex;flex-direction:column;align-items:center;gap:clamp(10px,5vh,40px)}
+#leftRail{left:4vw}#rightRail{right:3vw}
+.rail button,#finder #zoom{display:grid;place-items:center;width:46px;height:46px;padding:0;font-size:21px;border-radius:50%;background:#10253288}
+#finder #zoom{font-size:15px;color:#ffdf93}
+#snap{background:#fff9ef;width:62px;height:62px;border:4px solid #1c2a32;outline:2px solid white}
+#snap:active{transform:scale(.9)}
+@media(max-aspect-ratio: 5/4){
+ #gate{width:min(94vw,calc(150vh - 280px))}
+ .rail{flex-direction:row;gap:6vw}
+ #leftRail{top:6vh;left:auto}#rightRail{bottom:5vh;right:auto}
+ #reading,#lens{font-size:9px;letter-spacing:0}
+ #choose{top:17%}
+}
+@media(min-aspect-ratio: 5/4) and (max-width:740px){#rightRail{right:1.5vw}#leftRail{left:2vw}}
+
+*{-webkit-tap-highlight-color:transparent}
+#proof{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:22px;background:#0b1b27e8;backdrop-filter:blur(10px)}
+#paper{padding:9px;background:#faf5e9;color:#152e40;box-shadow:0 14px 36px #0005;width:min(67vw,126vh)}
+#paper img{display:block;max-height:none;margin:0}
+#caption{display:flex;align-items:center;justify-content:space-between;padding:10px 4px 3px;gap:10px}
+#where{font:italic clamp(16px,2.2vw,28px) Georgia}
+#stamp{font:600 10px monospace;text-align:right;white-space:pre-line}
+#actions{display:flex;flex-direction:column;gap:11px;align-items:stretch}
+#actions>*{padding:12px 18px;font-size:13px;justify-content:center;text-align:center}
+@media(max-aspect-ratio:5/4){#proof{flex-direction:column}#paper{width:94vw}#actions{flex-flow:row wrap;justify-content:center}#actions>*{padding:12px}}
 </style>
 <canvas></canvas>
 <div id=hud><header><div class="row brand"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="14"/><path d="M3 21L12 11 19 20M15 15L20 9 29 21M7 24H25"/><circle cx="11" cy="8" r="1.5"/></svg>Still Air</div>
@@ -50,10 +84,26 @@ button{padding:12px 14px}
 <div class="row keys"><kbd>A</kbd><kbd>D</kbd> Turn　<kbd>W</kbd><kbd>S</kbd> Climb / dive　<kbd>P</kbd> Pause</div>
 <div class=touch><button data-key=KeyA aria-label=Left>←</button><button data-key=KeyD aria-label=Right>→</button></div>
 <button id=cam class=primary><svg viewBox="0 0 24 24"><path d="M2 7H7L9 4H15L17 7H22V20H2Z"/><circle cx="12" cy="13" r="4"/></svg>Camera <kbd>C</kbd></button><div class=touch><button data-key=KeyS aria-label=Dive>↓</button><button data-key=KeyW aria-label=Climb>↑</button></div></footer></div>
-<div id=finder hidden><div id=grid></div><header><button id=back>← Fly <kbd>C</kbd></button><small id=lens></small><button id=light></button></header>
-<footer><div>Drag to aim · Scroll to zoom · G for grid</div><input class=touch type=range id=zoom min=9 max=80 value=39 aria-label=Zoom><button id=snap class=primary>● &nbsp; Shutter <kbd>Space</kbd></button></footer></div>
+<div id=choose hidden>Tap scenery for a landscape · Tap the plane for a portrait</div>
+<div id=finder hidden>
+ <div id=gate><div id=grid></div><div id=reticle></div><span id=reading></span><span id=lens></span></div>
+ <div class=rail id=leftRail>
+  <button id=back aria-label="Return to flight">✕</button>
+  <button id=light aria-label="Change light">☀</button>
+  <button id=guide aria-label="Toggle grid">⊞</button>
+ </div>
+ <div class=rail id=rightRail>
+  <button id=zoom aria-label="Cycle zoom">1×</button>
+  <button id=snap aria-label="Take photo"></button>
+  <button id=flip aria-label="Switch between landscape and plane portrait"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 0 1 14-4l2 3m0-6v6h-6M20 14A8 8 0 0 1 6 18l-2-3m0 6v-6h6"/></svg></button>
+ </div>
+</div>
 <div id=album hidden><div class=row style="justify-content:space-between"><h1>Film roll</h1><button id=closeRoll>Back to flight</button></div><div id=photos></div></div>
+<div id=proof hidden>
+ <div id=paper><img id=printPhoto alt="Captured photograph"><div id=caption><span id=where></span><span id=stamp></span></div></div>
+ <div id=actions><small id=savedStatus>Saved to roll</small><button class=primary id=again>Another shot</button><button id=resumeFlight>Fly on</button><button id=sharePhoto>Share</button><a id=savePhoto download>Download</a></div>
+</div>
 <div id=toast hidden></div><div id=load class=brand>Still Air</div>
-<script src=three.js></script><script src="passage.js?v=4"></script><script src=sky.js></script><script src=aircraft.js></script><script src="game.js?v=4"></script></html>
+<script src=three.js></script><script src="passage.js?v=4"></script><script src="sky.js?v=5"></script><script src=aircraft.js></script><script src="game.js?v=5"></script></html>
 
 
