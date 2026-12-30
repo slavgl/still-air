@@ -44,7 +44,7 @@ function paint(geometry,code,uniforms={}){
  void main(){
  vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.08,mix(.21,.49,mode),-1.));
  float dist=length(p-cameraPosition),g=max(0.,dot(d,sun));
- vec3 mist=mix(vec3(.82,.68,.67),vec3(.76,.846,.89),mode);
+ vec3 mist=mix(vec3(.735,.737,.781),vec3(.76,.846,.89),mode);
  vec3 c;
  ${code}
  gl_FragColor=vec4(c,1.);
@@ -64,7 +64,7 @@ const sea=paint(new T.PlaneGeometry(42000,42000).rotateX(-PI/2),`
  }
  c=mix(vec3(.015,.358,.433)+.078*n(q*.009),ref,.2+.63*pow(1.-abs(d.y),3.));
  c+=.067*(f-.5)+vec3(1.,.81,.53)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),135.)*smoothstep(.53,.8,f);
- c=mix(c,mist,smoothstep(5000.,16000.,dist));
+ c=mix(c,mist,smoothstep(10000.,39000.,dist));
 `,{tex:{value:buffer.texture}})
 
 const lakeTarget=new T.WebGLRenderTarget(mobile?512:800,mobile?288:450),waterLevel={value:-100},clipLevel={value:-999}
@@ -73,6 +73,7 @@ let heights
 function ground(x,z){return heights[Math.round(idx(z))*1536+Math.round(idx(x))]||0}
 async function build(){
  heights=new Int16Array(await (await fetch('range.bin?v=6')).arrayBuffer())
+ const horizon=new Int16Array(await (await fetch("horizon.bin")).arrayBuffer())
  const [tex,habitat,granite,snowfield]=await Promise.all(['forest.jpg?v=6','habitat.png?v=6','granite.jpg','snowfield.jpg'].map(url=>new T.TextureLoader().loadAsync(url)))
  tex.anisotropy=4
  granite.wrapS=granite.wrapT=T.RepeatWrapping
@@ -86,6 +87,40 @@ async function build(){
   if((X===193||X===769)&&Z%2===0&&Z>193&&Z<769)return (heights[k-1536]+heights[k+1536])*.5
   if((Z===193||Z===769)&&X%2===0&&X>193&&X<769)return (heights[k-1]+heights[k+1])*.5
   return heights[k]
+ }
+ // Four strips meet the real outer vertices of the flyable mesh. The
+ // coarser DEM beyond them gives the sky a layered mountain horizon.
+ function distantHeight(x,z){
+  const u=320+x/8,v=320+z/8
+  const a=Math.floor(u),b=Math.floor(v),i=a+b*640
+  return T.MathUtils.lerp(T.MathUtils.lerp(horizon[i],horizon[i+1],u-a),
+    T.MathUtils.lerp(horizon[i+640],horizon[i+641],u-a),v-b)
+ }
+ for(let side=0;side<4;side++){
+  const W=767,H=64
+  const g=new T.PlaneGeometry(1,1,W,H)
+  for(let row=0;row<=H;row++){
+   const radius=767+row*(13+.2*row)
+   for(let col=0;col<=W;col++){
+    const across=radius*(2*col-W)/W
+    const X=[across,radius,-across,-radius][side],Z=[-radius,across,radius,-across][side]
+    const h=row?distantHeight(X,Z):sample(Math.round(X)+768,Math.round(Z)+768)
+    g.attributes.position.setXYZ(row*(W+1)+col,X*step,h,Z*step)
+   }
+  }
+  g.computeVertexNormals()
+  paint(g,`
+   vec3 norm=normalize(rockNormal);
+   if(norm.y<0.)norm=-norm;
+   float lit=max(0.,dot(norm,sun));
+   float ridge=n(p.xz*.006)+.6*n(p.xz*.014);
+   float snow=smoothstep(1320.,1540.,p.y+580.*(norm.y-.77)+145.*(ridge-.8));
+   vec3 distant=mix(vec3(.135,.237,.275)+vec3(.21,.17,.11)*lit,vec3(.65,.72,.83)+.19*lit,snow);
+   distant*=.8+.25*ridge;
+   float haze=1.-exp(-pow(dist*mix(.000049,.000038,snow),1.32));
+   c=mix(distant,mix(mix(vec3(.395,.49,.61),vec3(.424,.561,.683),mode),mist,smoothstep(9000.,39000.,dist)),haze);
+   c=mix(c,mist,smoothstep(34000.,46000.,dist));
+  `)
  }
  // Split only high summit cells. Vertex perturbations are keyed by
  // world grid position and vanish on the low-resolution perimeter.
@@ -186,15 +221,15 @@ async function build(){
  float direct=clamp(terrain.g*1.38+.19*face+.12*coarse+.22*split-.117,0.,1.);
  float cliff=1.-smoothstep(.53,.94,normal.y);
  direct=clamp(direct+cliff*.31*split,0.,1.);
- vec3 shade=mix(vec3(.4,.52,.73),vec3(.74,.82,.95),side);
- vec3 snow=mix(shade,mix(vec3(1.12,.87,.70),vec3(1.,.99,.96),mode),smoothstep(.016,.86,direct));
+ vec3 shade=mix(vec3(.48,.59,.75),vec3(.79,.85,.93),side);
+ vec3 snow=mix(shade,mix(vec3(.978,.982,.99),vec3(.963,.981,1.),mode),smoothstep(.016,.86,direct));
  float ice=terrain.b;
  float cracks=texture2D(granite,vec2(q.x-q.z*.36,q.z+q.x*.3)*.62).b-.51;
- snow+=ice*(vec3(-.085,.018,.052)+vec3(.91,.67,.38)*cracks*1.65);
+ snow+=ice*(vec3(-.032,.002,.027)+vec3(.91,.67,.38)*cracks*1.65);
  snow+=.069*coarse+.081*fine+.045*(micro.g-.5)+split*(.08+.18*cliff);
  snow+=.16*cliff*furrows;
  snow*=1.-lip*vec3(.2,.13,.07);
- snow+=vec3(.07,.045,.026)*smoothstep(.4,1.,direct)*cliff;
+ snow+=vec3(.014)*smoothstep(.4,1.,direct)*cliff;
  c=mix(c,snow,cover);
  if(mask.r>.015){
   vec2 at=sc.xy/sc.w*.5+.5;
@@ -207,11 +242,11 @@ async function build(){
   lake+=.028*ripple+vec3(1.,.65,.33)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),165.)*smoothstep(-.18,.41,ripple);
   c=mix(c,lake,smoothstep(.06,.21,mask.r));
  }
- float haze=1.-exp(-pow(dist*mix(.0001,.000062,lift),1.28));
- c+=vec3(.24,.108,.042)*pow(g,7.)*(1.-exp(-dist*.00033))*(1.-mode);
+ float haze=1.-exp(-pow(dist*mix(.000049,.000038,lift),1.32));
+ c+=vec3(.055,.038,.026)*pow(g,12.)*(1.-exp(-dist*.00014))*(1.-mode)*(1.-cover);
  
- c=mix(c,mix(mix(vec3(.47,.47,.59),vec3(.424,.561,.683),mode),mist,smoothstep(2000.,16700.,dist)),haze);
- c=mix(c,mist,smoothstep(18300.,25400.,dist));
+ c=mix(c,mix(mix(vec3(.395,.49,.61),vec3(.424,.561,.683),mode),mist,smoothstep(9000.,39000.,dist)),haze);
+
  `,{tex:{value:tex},habitat:{value:habitat},granite:{value:granite},snowfield:{value:snowfield},waterLevel,clipLevel,reflection:{value:lakeTarget.texture}})
  }
  const atlas=treeAtlas()
@@ -254,8 +289,8 @@ async function build(){
  void main(){
  vec4 t=texture2D(atlas,st);if(t.a<.24||elevation<clipLevel)discard;
  vec3 c=mix(pow(t.rgb,vec3(.4545))*tint,groundTint.rgb,groundTint.w*.83+.17);
- float haze=1.-exp(-pow((gl_FragCoord.z/gl_FragCoord.w)*.00011,1.28));
- gl_FragColor=vec4(mix(c,mix(vec3(.47,.47,.59),vec3(.424,.561,.683),mode),haze),1.);
+ float haze=1.-exp(-pow((gl_FragCoord.z/gl_FragCoord.w)*.000049,1.32));
+ gl_FragColor=vec4(mix(c,mix(vec3(.395,.49,.61),vec3(.424,.561,.683),mode),haze),1.);
  }`})
  let seed=91
  const random=()=> (seed=seed*16807%2147483647)/2147483647

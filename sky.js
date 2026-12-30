@@ -400,7 +400,7 @@ const sky=new T.Mesh(new T.SphereGeometry(1,32,16),new T.ShaderMaterial({
    // Enrich the sky and its reflection before the horizon haze blends in.
    float luminance=dot(twilight,vec3(.2126,.7152,.0722));
    twilight=max(vec3(0.),mix(vec3(luminance),twilight,1.10));
-   color=mix(color,mix(haze,twilight,smoothstep(0.,.068,alt)),dusk);
+   color=mix(color,mix(haze,twilight,smoothstep(-.062,.085,dir.y)),dusk);
   }
   if(enhanced>.5){
    float solar=length(dir-lightDir);
@@ -631,7 +631,7 @@ if(R)S.add(sky)
    weather.dusk.value=1-mode.value
    weather.clouds.value=.39
    weather.breeze.value=.125
-   weather.haze.value.setHex(mode.value?0xc4e4ed:0xc2a5a2)
+   weather.haze.value.setHex(mode.value?0xc4e4ed:0xbcbcc7)
    weather.lightDir.value.set(-.08,mode.value?.49:.21,-1).normalize()
    sun.position.copy(weather.lightDir.value)
    sun.color.setHex(mode.value?0xffedce:0xffb16c)
