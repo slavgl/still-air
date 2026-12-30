@@ -14,10 +14,6 @@ function rig(p){return {tube(a,b,r,c,n=7){
 const plane=floatplane()
 scene.add(plane,new T.HemisphereLight(0xfff8ec,0xa8c4ef,1.65))
 const sun=new T.DirectionalLight(0xffd39b,2.5);sun.position.set(-1,.6,-.4);scene.add(sun)
-for(let s of [-1,1]){
- box(5.86*s,1.27,-.6,.23,.03,2.1,0xe03d14,plane)
- box(6.24*s,1.27,-.6,.09,.03,2.1,0xe03d14,plane)
-}
 const step=24.72,unit=i=>(i-768)*step,idx=x=>x/step+768
 // Small racing fleet below the approach to the estuary.
 for(const [a,b,angle] of [[765,1062,.5],[778,1071,.2],[784,1050,.9],[811,1030,-.6],[842,1026,1]]){
@@ -179,7 +175,7 @@ async function shots(action='count',arg){
 const refresh=async()=>count.textContent=await shots()
 refresh()
 function toggle(){
- zoom.value=39;photo=!photo;hud.hidden=photo;finder.hidden=!photo;aim=yaw+az;tilt=-.157-el;fov=50;fingers.clear()
+ zoom.value=39;photo=!photo;hud.hidden=photo;finder.hidden=!photo;aim=yaw+az;tilt=-.157-el-.111*clamp(range-1,0,1);fov=50;fingers.clear()
 }
 cam.onclick=back.onclick=toggle
 pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶':'Ⅱ'}
@@ -229,7 +225,7 @@ function resetView(){
 centerView.onclick=resetView
 function zoomBy(factor){
  if(photo){fov=clamp(fov/factor,9,80);zoom.value=89-fov}
- else scale=clamp(scale*factor,.34,1.62)
+ else scale=clamp(scale*factor,.34,min(2.35,1.68*max(1,camera.aspect)))
 }
 function span(){
  const [a,b]=fingers.values()
@@ -319,6 +315,7 @@ function loop(now){
  place.textContent=idx(z)>985?'Howe Sound':idx(x)<810?'Tantalus Range':idx(x)>1010?'Coast Mountains':idx(z)>740?'Squamish Estuary':'Squamish Valley'
  for(const [name,X,Z] of flights.slice(1,4))if(Math.hypot(idx(x)-X,idx(z)-Z)<80)place.textContent=name
  plane.position.set(x,y+sin(time.value*2)*.23,z)
+ plane.userData.prop.rotation.z=time.value*27
  plane.rotation.set(pitch,-yaw,-bank*.68,'YXZ')
  const ease=1-Math.exp(-14*dt)
  az+=(orbit-az)*ease;el+=(elevation-el)*ease;range+=(scale-range)*ease
@@ -331,7 +328,7 @@ function loop(now){
  camera.position.copy(plane.position)
  lens.textContent=mm()+' mm';light.textContent=mode.value?'Daylight':'Golden hour'
  }
- camera.rotation.set(photo?tilt:-.157-el,photo?-aim:-yaw-az,photo?0:-bank*.09,'YXZ')
+ camera.rotation.set(photo?tilt:-.157-el-.111*clamp(range-1,0,1),photo?-aim:-yaw-az,photo?0:-bank*.09,'YXZ')
  for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4400
  draw()
 }
