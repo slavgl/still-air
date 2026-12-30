@@ -46,23 +46,16 @@ function paint(geometry,code,uniforms={}){
  fragmentShader:`varying vec3 p;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex;
  ${noise}
  void main(){
- vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-1.,.31,-.43));
+ vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.46,mix(.245,.57,mode),-1.));
  float dist=length(p-cameraPosition),g=max(0.,dot(d,sun));
- vec3 mist=mix(vec3(.94,.793,.68),vec3(.76,.846,.89),mode);
+ vec3 mist=mix(vec3(.82,.68,.67),vec3(.76,.846,.89),mode);
  vec3 c;
  ${code}
  gl_FragColor=vec4(c,1.);
  }`}))
  scene.add(m);return m
 }
-const sky=paint(new T.SphereGeometry(31000,48,32),`
- float h=max(0.,d.y);
- c=mix(mist,mix(vec3(.19,.468,.645),vec3(.10,.39,.68),mode),1.-exp(-4.*h));
- vec2 q=d.xz/(h+.03)*1.7;
- float f=.53*n(q)+.26*n(q*2.4)+.14*n(q*5.)+.07*n(q*14.);
- c=mix(c,mix(vec3(1.,.874,.754),vec3(1),mode),smoothstep(.51,.77,f)*smoothstep(.01,.22,h)*.85);
- c+=vec3(1.,.66,.29)*(pow(g,9.)*.32+pow(g,170.)*.48+smoothstep(.9996,.9998,g))*(1.-mode*.55);
-`)
+const sky=passageSky()
 const sea=paint(new T.PlaneGeometry(42000,42000).rotateX(-PI/2),`
  vec2 uv=sc.xy/sc.w*.5+.5;
  vec2 q=p.xz*.038;
@@ -134,7 +127,7 @@ async function shots(action='count',arg){
 const refresh=async()=>count.textContent=await shots()
 refresh()
 function toggle(){
- zoom.value=39;photo=!photo;hud.hidden=photo;finder.hidden=!photo;aim=yaw;tilt=-.16;fov=50
+ zoom.value=39;photo=!photo;hud.hidden=photo;finder.hidden=!photo;aim=yaw+az;tilt=-.157-el;fov=50;fingers.clear()
 }
 cam.onclick=back.onclick=toggle
 pause.onclick=()=>{paused=!paused;pause.textContent=paused?'▶':'Ⅱ'}
@@ -164,7 +157,7 @@ onkeydown=e=>{
  if(k==='KeyP'&&!photo)pause.click()
  if(k==='Space'){e.preventDefault();if(photo)snap.click();else toggle()}
  if(photo&&k==='KeyG')grid.hidden=!grid.hidden
- if(k==='KeyR'&&!photo){x=unit(715);z=unit(1120);yaw=.66;y=670;pitch=bank=0}
+ if(k==='KeyR'&&!photo){resetView();x=unit(715);z=unit(1120);yaw=.66;y=670;pitch=bank=0}
 }
 onkeyup=e=>keys[e.code]=false
 onblur=()=>keys={}
@@ -175,24 +168,49 @@ for(const b of document.querySelectorAll('[data-key]')){
  b.oncontextmenu=e=>e.preventDefault()
 }
 zoom.oninput=()=>fov=89-Number(zoom.value)
-let drag
-R.domElement.onpointerdown=e=>{
- if(!photo)return
- R.domElement.setPointerCapture(e.pointerId)
- drag=[e.clientX,e.clientY]
+// Only pointers that start in the scene can participate in a pinch.
+const fingers=new Map(),canvas=R.domElement
+let orbit=0,elevation=0,scale=1,az=0,el=0,range=1
+function resetView(){
+ orbit=az=elevation=el=0;scale=range=1;fingers.clear()
 }
-R.domElement.onlostpointercapture=()=>drag=null
-R.domElement.onpointermove=e=>{
- if(!photo||!drag)return
- const speed=fov*.01745/innerHeight
- aim-=(e.clientX-drag[0])*speed
- tilt=clamp(tilt+(e.clientY-drag[1])*speed,-1.56,1.45)
- drag=[e.clientX,e.clientY]
+centerView.onclick=resetView
+function zoomBy(factor){
+ if(photo){fov=clamp(fov/factor,9,80);zoom.value=89-fov}
+ else scale=clamp(scale*factor,.34,1.62)
 }
-onwheel=e=>{if(photo)fov=clamp(fov*Math.exp(e.deltaY*.001),9,80)}
+function span(){
+ const [a,b]=fingers.values()
+ return max(1,Math.hypot(a.x-b.x,a.y-b.y))
+}
+canvas.onpointerdown=e=>{
+ canvas.setPointerCapture(e.pointerId)
+ fingers.set(e.pointerId,{x:e.clientX,y:e.clientY})
+}
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>fingers.delete(e.pointerId)
+canvas.onpointermove=e=>{
+ const pt=fingers.get(e.pointerId)
+ if(!pt)return
+ const before=fingers.size===2?span():0
+ let dx=e.clientX-pt.x,dy=e.clientY-pt.y
+ pt.x=e.clientX;pt.y=e.clientY
+ if(before){zoomBy(span()/before);return}
+ if(fingers.size!==1)return
+ if(photo){
+  const speed=fov*.01745/innerHeight
+  aim-=dx*speed;tilt=clamp(tilt+dy*speed,-1.56,1.45)
+ }else{
+  if(abs(dy)<abs(dx)*.24)dy=0
+  else if(abs(dx)<abs(dy)*.24)dx=0
+  orbit+=dx*PI/min(820,innerWidth*.8)
+  elevation=clamp(elevation+dy*1.65/min(650,innerHeight*.72),-.51,1.05)
+ }
+}
+canvas.onwheel=e=>{e.preventDefault();zoomBy(Math.exp(-e.deltaY*.0015))}
 onresize=()=>{R.setSize(innerWidth,innerHeight);R.setPixelRatio(min(devicePixelRatio,mobile?1.1:1.4));camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
 onresize()
 function draw(){
+ sky.userData.update()
  camera.fov=photo?fov:51;camera.updateProjectionMatrix()
  plane.visible=false;sea.visible=false
  mirror.copy(camera);mirror.position.y*=-1;mirror.rotation.set(-camera.rotation.x,camera.rotation.y,-camera.rotation.z,'YXZ')
@@ -220,13 +238,18 @@ function loop(now){
  place.textContent=idx(z)>945?'Howe Sound':idx(x)<810?'Tantalus Range':idx(x)>1010?'Coast Mountains':idx(z)>740?'Squamish Estuary':'Squamish Valley'
  plane.position.set(x,y+sin(time.value*2)*.23,z)
  plane.rotation.set(pitch,-yaw,-bank*.68,'YXZ')
- camera.position.set(x-27*max(1,.88/camera.aspect)*sin(yaw),y+9*max(1,.88/camera.aspect),z+27*max(1,.88/camera.aspect)*cos(yaw))
+ const ease=1-Math.exp(-14*dt)
+ az+=(orbit-az)*ease;el+=(elevation-el)*ease;range+=(scale-range)*ease
+ centerView.hidden=abs(orbit)+abs(elevation)+abs(scale-1)<.001
+ const arm=28.46*max(1,.88/camera.aspect)/range
+ const dist=arm*cos(.322+el)
+ camera.position.set(x-dist*sin(yaw+az),y+arm*sin(.322+el),z+dist*cos(yaw+az))
  if(photo){
  aim+=turn*dt;tilt=clamp(tilt+lift*dt,-1.56,1.45)
  camera.position.copy(plane.position)
  lens.textContent=mm()+' mm';light.textContent=mode.value?'Daylight':'Golden hour'
  }
- camera.rotation.set(photo?tilt:-.157,photo?-aim:-yaw,photo?0:-bank*.09,'YXZ')
+ camera.rotation.set(photo?tilt:-.157-el,photo?-aim:-yaw-az,photo?0:-bank*.09,'YXZ')
  for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4400
  draw()
 }
