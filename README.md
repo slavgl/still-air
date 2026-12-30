@@ -8,10 +8,6 @@ A/D steer, W/S climb or descend, P pauses, R restarts the route. C or B arms the
 
 The floatplane in aircraft.js uses custom airfoil and fuselage sections with a blue livery and the C-IPSG marking from Island Passage. The Douglas fir atlas in passage.js is adapted from the local Island Passage dist/game.js. Sky, sunlight and cloud shaders in sky.js come from Island Passage game.js and encounters.js. Three.js and license come from the same project.
 
-Terrain uses Mapzen Terrain Tiles via AWS Open Data, Terrarium zoom 12, x 643–648 and y 1391–1396. See https://registry.opendata.aws/terrain-tiles/ and https://github.com/tilezen/joerd/blob/master/docs/attribution.md for data sources and credits including Canadian elevation data. Regenerate using fetch.py then alpine.py with Python, NumPy, SciPy, Pillow and curl. The game only needs index.html, three.js, passage.js, aircraft.js, game.js, sky.js, habitat.png, forest.jpg and range.bin.
+Terrain uses Mapzen Terrain Tiles via AWS Open Data, Terrarium zoom 12, x 643–648 and y 1391–1396. See https://registry.opendata.aws/terrain-tiles/ and https://github.com/tilezen/joerd/blob/master/docs/attribution.md for data sources and credits including Canadian elevation data. Regenerate using fetch.py, alpine.py and granite.py in sequence with Python, NumPy, SciPy, Pillow and curl. The game only needs index.html, three.js, passage.js, aircraft.js, game.js, sky.js, habitat.png, forest.jpg, snowfield.jpg, granite.jpg and range.bin.
 
-The mesh samples approximately every 49 m. Elevations are scaled by 1.03, the water level is adjusted for the estuary and the snow, forest cover, light and boats are artistic approximations. Lake outlines are approximated from near-level patches in the elevation grid. Area names are broad location cues. There are no modeled towns. Flight turns back near the map edge. For exploration only.
-
-
-
-
+The mesh samples at about 49 m outside the Tantalus area and 25 m inside. High summits in this area have additional procedural detail at 6 m spacing. The extra detail is artistic. The base elevation scale is 1.03. Ridge relief is enhanced, the water level is adjusted for the estuary and the snow, forest cover, light and boats are artistic approximations. Lake outlines are approximated from near-level patches in the elevation grid. Area names are broad location cues. There are no modeled towns. Flight turns back near the map edge. For exploration only.

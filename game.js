@@ -37,9 +37,9 @@ return mix(mix(hash(a),hash(a+vec2(1,0)),b.x),mix(hash(a+vec2(0,1)),hash(a+1.),b
 `
 function paint(geometry,code,uniforms={}){
  const m=new T.Mesh(geometry,new T.ShaderMaterial({uniforms:{time,mode,...uniforms},side:T.DoubleSide,
- vertexShader:`varying vec3 p;varying vec2 st;varying vec4 sc;
- void main(){st=uv;p=(modelMatrix*vec4(position,1.)).xyz;sc=projectionMatrix*viewMatrix*vec4(p,1.);gl_Position=sc;}`,
- fragmentShader:`varying vec3 p;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex,habitat,reflection;uniform float waterLevel,clipLevel;
+ vertexShader:`varying vec3 p,rockNormal;varying vec2 st;varying vec4 sc;
+ void main(){rockNormal=normal;st=uv;p=(modelMatrix*vec4(position,1.)).xyz;sc=projectionMatrix*viewMatrix*vec4(p,1.);gl_Position=sc;}`,
+ fragmentShader:`varying vec3 p,rockNormal;varying vec4 sc;varying vec2 st;uniform float time,mode;uniform sampler2D tex,habitat,reflection,granite,snowfield;uniform float waterLevel,clipLevel;
  ${noise}
  void main(){
  vec3 d=normalize(p-cameraPosition),sun=normalize(vec3(-.08,mix(.21,.49,mode),-1.));
@@ -72,38 +72,134 @@ const lakes=[[655,514],[768,570],[700,593],[867,281],[1062,522],[1058,476],[1097
 let heights
 function ground(x,z){return heights[Math.round(idx(z))*1536+Math.round(idx(x))]||0}
 async function build(){
- heights=new Int16Array(await (await fetch('range.bin?v=5')).arrayBuffer())
- const [tex,habitat]=await Promise.all(['forest.jpg?v=5','habitat.png'].map(url=>new T.TextureLoader().loadAsync(url)))
+ heights=new Int16Array(await (await fetch('range.bin?v=6')).arrayBuffer())
+ const [tex,habitat,granite,snowfield]=await Promise.all(['forest.jpg?v=6','habitat.png?v=6','granite.jpg','snowfield.jpg'].map(url=>new T.TextureLoader().loadAsync(url)))
  tex.anisotropy=4
+ granite.wrapS=granite.wrapT=T.RepeatWrapping
+ granite.anisotropy=snowfield.anisotropy=4
+ // Keep the full 24.72 m DEM in the Tantalus massif. The outer boundary
+ // follows the 49 m grid so the two meshes meet without holes.
+ const high=(i,j)=>i>=1&&i<=3&&j>=1&&j<=3
+ const strideAt=(X,Z)=>high(Math.floor((X-1)/192),Math.floor((Z-1)/192))?1:2
+ function sample(X,Z){
+  const k=X+Z*1536
+  if((X===193||X===769)&&Z%2===0&&Z>193&&Z<769)return (heights[k-1536]+heights[k+1536])*.5
+  if((Z===193||Z===769)&&X%2===0&&X>193&&X<769)return (heights[k-1]+heights[k+1])*.5
+  return heights[k]
+ }
+ // Split only high summit cells. Vertex perturbations are keyed by
+ // world grid position and vanish on the low-resolution perimeter.
+ function crags(g,W,H,x0,z0){
+  const {position,uv}=g.attributes
+  const pos=Array.from(position.array),st=Array.from(uv.array),ids=[],shared=new Map()
+  const rough=(a,b)=>{
+   let k=Math.imul(a,1597334677)^Math.imul(b,3812015801)
+   k=Math.imul(k^(k>>>16),0x7feb352d)
+   return ((k^(k>>>15))>>>0)/4294967296-.5
+  }
+  function cell(a,b,c,d){ids.push(a,c,b,b,c,d)}
+  const patch=new Uint32Array(25)
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){
+   const a=i+j*(W+1),b=a+1,c=a+W+1,d=c+1
+   const A=position.getY(a),B=position.getY(b),C=position.getY(c),D=position.getY(d)
+   if(max(A,B,C,D)<=2110){cell(a,b,c,d);continue}
+   for(let r=0;r<=4;r++)for(let t=0;t<=4;t++){
+    const X=(x0+i)*4+t,Z=(z0+j)*4+r,k=Z*8192+X
+    let ix=shared.get(k)
+    if(ix===undefined){
+     const u=t/4,v=r/4,base=(A*(1-u)+B*u)*(1-v)+(C*(1-u)+D*u)*v
+     const power=clamp((base-2110)/125,0,1)
+     const h=base+power*(rough(X,Z)*7.2+rough(X>>1,Z>>1)*10.8+rough(X>>2,Z>>2)*8.5)
+     if((r===0||r===4)&&(t===0||t===4)){
+      ix=a+t/4+r/4*(W+1);pos[ix*3+1]=h
+     }else{
+      ix=pos.length/3
+      pos.push(unit(X*.25),h,unit(Z*.25))
+      st.push((X*.25+.5)/1536,1-(Z*.25+.5)/1536)
+     }
+     shared.set(k,ix)
+    }
+    const n=t+r*5
+    patch[n]=ix
+    if(r&&t)cell(patch[n-6],patch[n-5],patch[n-1],ix)
+   }
+  }
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+  g.setAttribute('uv',new T.Float32BufferAttribute(st,2))
+  g.setIndex(ids)
+ }
  for(let row=0;row<8;row++)for(let col=0;col<8;col++){
  const w=min(96,767-col*96),h=min(96,767-row*96)
- const g=new T.PlaneGeometry(w*2*step,h*2*step,w,h).rotateX(-PI/2)
+ const stride=high(col,row)?1:2,W=w*2/stride,H=h*2/stride
+ const g=new T.PlaneGeometry(w*2*step,h*2*step,W,H).rotateX(-PI/2)
+ g.deleteAttribute('normal')
  g.translate(unit(1+col*192+w),0,unit(1+row*192+h))
- for(let i=0;i<(w+1)*(h+1);i++){
- const X=1+col*192+i%(w+1)*2,Z=1+row*192+Math.floor(i/(w+1))*2
- g.attributes.position.setY(i,heights[X+Z*1536])
- g.attributes.uv.setXY(i,(X+.5)/1536,1-(Z+.5)/1536)
+ for(let i=0;i<(W+1)*(H+1);i++){
+ const X=1+col*192+i%(W+1)*stride,Z=1+row*192+Math.floor(i/(W+1))*stride
+ g.attributes.position.setY(i,sample(X,Z))
+  g.attributes.uv.setXY(i,(X+.5)/1536,1-(Z+.5)/1536)
  }
+ if(stride===1)crags(g,W,H,1+col*192,1+row*192)
+ g.computeVertexNormals()
  paint(g,`
  if(p.y<max(.4,clipLevel))discard; c=texture2D(tex,st).rgb;
  vec3 mask=texture2D(habitat,st).rgb;
- // Granite grain and fine fractures fade with the pixel footprint.
- vec2 q=vec2(p.x+.47*p.z,p.y-.22*p.x+.16*p.z);
- float flakes=n(q*.083)+.52*n(q*.24);
+ // Granite bedding follows the rock face. Project onto several planes so
+ // the texture holds up on cliffs as well as glacier benches at 10x.
+ vec3 terrain=texture2D(snowfield,st).rgb;
+ vec3 normal=normalize(cross(dFdx(p),dFdy(p)));
+ normal=normalize(mix(normal*sign(normal.y),normalize(rockNormal),.73));
+ vec3 weight=pow(abs(normal),vec3(3.));
+ weight/=max(.0001,weight.x+weight.y+weight.z);
+ vec3 q=p/224.;
+ vec3 micro=weight.x*texture2D(granite,q.zy+vec2(.15,.48)).rgb
+           +weight.y*texture2D(granite,q.xz).rgb
+           +weight.z*texture2D(granite,q.xy+vec2(.71,.16)).rgb;
+ vec2 broad=vec2(q.x+.38*q.z,q.y+.57*q.z-.29*q.x)+.03*micro.rg;
+ vec3 blocks=texture2D(granite,broad*.36).rgb;
+ // Secondary joints cut across the bedding. Offset the scales so seams
+ // break up instead of tracing the same diagonal across the whole face.
+ vec2 fault=vec2(q.x-.72*q.z+.12*q.y,q.y*.26+.09*q.x+.11*q.z);
+ vec3 ribs=texture2D(granite,fault*.72+blocks.g*.036).rgb;
+ float fine=micro.r-.52,coarse=blocks.r-.52;
+ float split=(ribs.r-.52)*.7+(ribs.g-.5)*.31;
+ float frost=smoothstep(900.,1560.,p.y);
  float detail=n(p.xz*.17)+.52*n(p.xz*.43);
- float attenuation=1.-smoothstep(4.,40.,length(fwidth(p)));
- float facets=n(q*vec2(.027,.009)+n(q*.007)*.8);
- float strata=abs(n(q*vec2(.085,.021)+facets)-.54);
- float rock=1.+.25*(facets-.5)+.22*(strata-.2);
  float crowns=n(p.xz*.071)+.5*n(p.xz*.13);
- c*=mix(rock,.80+.25*crowns,mask.g);
-
- c*=1.+attenuation*mix((flakes-.76)*.32,(detail-.76)*.41,mask.g);
+ float forest=(.80+.25*crowns)*(1.+(detail-.76)*.39);
+ float face=dot(normal,sun);
+ float side=clamp(dot(normal,normalize(vec3(-.55,.7,-.28))),0.,1.);
+ float rock=1.+1.46*fine+.78*coarse+.3*(side-.55)+frost*(.98*split+.21*face);
+ rock=max(.26,rock);
+ c*=mix(rock,forest,mask.g);
  c=mix(c,c*vec3(.89,1.04,1.16),mode);
+ // Scatter outcrops around the snowline and pick out the eroded toes.
+ float lift=smoothstep(950.,1330.,p.y);
+ float snowline=terrain.r+.125*smoothstep(1760.,2300.,p.y)+.42*(micro.g-.5)+.24*(blocks.g-.5)+.19*split
+               +.22*(normal.y-.70)+.06*(n(p.xz*.46)-.5);
+ float edge=clamp(fwidth(snowline)*.7,.018,.12);
+ float cover=smoothstep(.5-edge,.5+edge,snowline)*lift*smoothstep(1185.,1320.,p.y);
+ // Fine windswept grooves on steep snow, blue contact at rock margins.
+ float furrows=texture2D(granite,vec2(q.x-.66*q.z+.2*q.y,q.y*.21)*2.4+.018*blocks.rg).r-.52;
+ float lip=smoothstep(.4,.5,snowline)*(1.-smoothstep(.5,.61,snowline));
+ c*=1.-.23*lip;
+ float direct=clamp(terrain.g*1.38+.19*face+.12*coarse+.22*split-.117,0.,1.);
+ float cliff=1.-smoothstep(.53,.94,normal.y);
+ direct=clamp(direct+cliff*.31*split,0.,1.);
+ vec3 shade=mix(vec3(.4,.52,.73),vec3(.74,.82,.95),side);
+ vec3 snow=mix(shade,mix(vec3(1.12,.87,.70),vec3(1.,.99,.96),mode),smoothstep(.016,.86,direct));
+ float ice=terrain.b;
+ float cracks=texture2D(granite,vec2(q.x-q.z*.36,q.z+q.x*.3)*.62).b-.51;
+ snow+=ice*(vec3(-.085,.018,.052)+vec3(.91,.67,.38)*cracks*1.65);
+ snow+=.069*coarse+.081*fine+.045*(micro.g-.5)+split*(.08+.18*cliff);
+ snow+=.16*cliff*furrows;
+ snow*=1.-lip*vec3(.2,.13,.07);
+ snow+=vec3(.07,.045,.026)*smoothstep(.4,1.,direct)*cliff;
+ c=mix(c,snow,cover);
  if(mask.r>.015){
   vec2 at=sc.xy/sc.w*.5+.5;
   float ripple=n(p.xz*vec2(.08,.37)+time*.45)-.5;
-  vec3 lake=mix(vec3(.09,.54,.51),vec3(.012,.32,.39),smoothstep(.08,.68,mask.r));
+  vec3 lake=mix(vec3(.09,.54,.51),vec3(.008,.37,.405),smoothstep(.08,.68,mask.r));
   if(abs(p.y-waterLevel)<4.){
    vec3 ref=texture2D(reflection,vec2(at.x,1.-at.y)+vec2(.002,.011)*ripple).rgb;
    lake=mix(lake,ref,.25+.61*pow(1.-abs(d.y),3.));
@@ -111,12 +207,12 @@ async function build(){
   lake+=.028*ripple+vec3(1.,.65,.33)*pow(max(0.,dot(reflect(d,vec3(0,1,0)),sun)),165.)*smoothstep(-.18,.41,ripple);
   c=mix(c,lake,smoothstep(.06,.21,mask.r));
  }
- float haze=1.-exp(-pow(dist*.00010,1.28));
+ float haze=1.-exp(-pow(dist*mix(.0001,.000062,lift),1.28));
  c+=vec3(.24,.108,.042)*pow(g,7.)*(1.-exp(-dist*.00033))*(1.-mode);
  
  c=mix(c,mix(mix(vec3(.47,.47,.59),vec3(.424,.561,.683),mode),mist,smoothstep(2000.,16700.,dist)),haze);
  c=mix(c,mist,smoothstep(18300.,25400.,dist));
- `,{tex:{value:tex},habitat:{value:habitat},waterLevel,clipLevel,reflection:{value:lakeTarget.texture}})
+ `,{tex:{value:tex},habitat:{value:habitat},granite:{value:granite},snowfield:{value:snowfield},waterLevel,clipLevel,reflection:{value:lakeTarget.texture}})
  }
  const atlas=treeAtlas()
  const map=document.createElement('canvas');map.width=map.height=1536
@@ -169,10 +265,11 @@ async function build(){
  const X=i*64+random()*64,Z=j*64+random()*64
  const k=(Math.floor(X)+1536*Math.floor(Z))*4
  if(data[k]||data[k+1]<random()*220||X<1||Z<1||X>=1535||Z>=1535)continue
- const a=Math.floor((X-1)*.5)*2+1,b=Math.floor((Z-1)*.5)*2+1
- const f=(X-a)*.5,g=(Z-b)*.5,o=a+b*1536
- const y=f+g<=1?heights[o]*(1-f-g)+heights[o+2]*f+heights[o+3072]*g:
- heights[o+3074]*(f+g-1)+heights[o+2]*(1-g)+heights[o+3072]*(1-f)
+ const d=strideAt(X,Z)
+ const a=Math.floor((X-1)/d)*d+1,b=Math.floor((Z-1)/d)*d+1
+ const f=(X-a)/d,g=(Z-b)/d
+ const y=f+g<=1?sample(a,b)*(1-f-g)+sample(a+d,b)*f+sample(a,b+d)*g:
+ sample(a+d,b+d)*(f+g-1)+sample(a+d,b)*(1-g)+sample(a,b+d)*(1-f)
  if(y<6||y>1510)continue
  trees.push(unit(X),y,unit(Z),(16+random()*21)*min(1,(1510-y)/350))
  styles.push(random()*7.999,data[k+2]/255)
@@ -428,6 +525,7 @@ function loop(now){
  for(const m of scene.children)if(m.userData.center)m.visible=m.userData.center.distanceTo(plane.position)<4380
  draw()
 }
+
 
 
 
